@@ -1,0 +1,70 @@
+
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_REPO = "vaisak/santa"
+    }
+
+    stages {
+
+        stage('Git Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Maven Build') {
+            steps {
+                sh '''
+                    chmod +x mvnw
+                    ./mvnw -B clean package
+                '''
+            }
+        }
+
+        stage('Docker Image Build') {
+            steps {
+                sh '''
+                    docker build \
+                        -t ${DOCKERHUB_REPO}:${BUILD_NUMBER} \
+                        -t ${DOCKERHUB_REPO}:latest .
+                '''
+            }
+        }
+
+        stage('Docker Hub Login & Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+                        trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
+                        echo "$DOCKERHUB_PASSWORD" | docker login \
+                            --username "$DOCKERHUB_USERNAME" \
+                            --password-stdin
+
+                        docker push ${DOCKERHUB_REPO}:${BUILD_NUMBER}
+                        docker push ${DOCKERHUB_REPO}:latest
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Santa Docker image successfully pushed to Docker Hub!'
+        }
+
+        failure {
+            echo 'Pipeline failed. Check the Jenkins console output.'
+        }
+    }
+}
